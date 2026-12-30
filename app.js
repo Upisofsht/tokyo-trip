@@ -399,16 +399,13 @@ function estimatePanel() {
     h('div', { class: 'total' }, h('span', null, who ? nameOf(who) + '的預估花費' : '個人預估花費'), who && h('strong', null, money(Math.round(e.total), 'JPY'))),
     tw > 0 && h('p', null, `另有台幣花費 ${money(Math.round(tw), 'TWD')}`),
     who ? h('p', { class: 'hint' }, e.total || tw ? Object.entries(e.byCat).map(([c, n]) => `${(CATS[c] || CATS.other)[1]} ${money(Math.round(n), 'JPY')}`).join('・') + (e.total ? '。' : '') + '只算已排進日期的行程。' : '在行程裡填「預估花費」，這裡就會加總，包含機票和住宿。')
-      : h('p', { class: 'hint' }, '選擇你是誰，就會加總你有參加的行程。'),
-    h('div', { class: 'btns' }, h('button', { class: 'ghost', onclick: converter }, '日圓換算'),
-      h('button', { class: 'ghost', onclick: () => chooseMe() }, who ? '換人' : '選擇我是誰')));
+      : null);
 }
 function moneyView() {
   const ids = memberIds(), rows = [...S.expenses].sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
   const used = ['JPY', 'TWD'].filter(c => rows.some(x => x.currency === c));
   return [
-    estimatePanel(),
-    h('h2', null, '實際花費與分帳'),
+    h('div', { class: 'dayhead' }, h('h2', null, '實際花費與分帳'), h('button', { class: 'ghost', onclick: converter }, '日圓換算')),
     used.map(c => {
       const pays = settle(balances(rows, ids, c));
       return h('section', { class: 'panel' },
@@ -419,6 +416,37 @@ function moneyView() {
       h('span', null, h('strong', null, x.title), h('small', null, `${shortDate(x.date)}・${nameOf(x.payer)} 付・${x.sharedBy?.length ? x.sharedBy.map(nameOf).join('、') : '全部的人'}分`)),
       h('b', null, money(x.amount, x.currency)))))) : h('p', { class: 'empty' }, '還沒有花費。記下第一筆後，這裡會算出誰該給誰多少。'),
     h('button', { class: 'fab', 'aria-label': '新增花費', onclick: () => editExpense() }, '＋'),
+  ];
+}
+
+// ---------- 我的 ----------
+const go = (tab, set = {}) => { Object.assign(S, { tab }, set); render(); scrollTo(0, 0); };
+function mineView() {
+  const who = me(), ids = memberIds();
+  if (!who) return [
+    h('h2', null, '你是哪一位？'), h('p', { class: 'hint' }, '選好之後，這裡只顯示跟你有關的行程、清單和花費。這支手機會記住。'),
+    h('ul', { class: 'rows' }, ids.map(m => h('li', null, h('button', { class: 'body', onclick: () => { store.set('me:' + tripId, m); render(); } }, h('strong', null, nameOf(m))))))];
+  const joined = S.items.filter(x => !x.who?.length || x.who.includes(who));
+  const days = daysBetween(S.trip.start, S.trip.end).map(d => [d, dayItems(joined, d)]).filter(([, l]) => l.length);
+  const left = l => S.checks.filter(x => x.list === l && !x.done?.[LISTS[l].each ? who : 'all'] && (LISTS[l].each || x.owner === who));
+  const lists = Object.entries(LISTS).map(([k, l]) => [k, l.tab, left(k)]);
+  const debts = ['JPY', 'TWD'].flatMap(c => settle(balances(S.expenses, ids, c)).filter(p => p.from === who || p.to === who).map(p => ({ ...p, c })));
+  const pool = dayItems(S.items, ''), liked = pool.filter(x => x.likes?.[who]);
+  const row = (fn, main, sub, end) => h('li', null, h('button', { class: 'body', onclick: fn }, h('span', null, h('strong', null, main), sub && h('small', null, sub)), end && h('b', null, end)));
+  return [
+    h('div', { class: 'dayhead' }, h('h2', null, `${nameOf(who)}的頁面`), h('button', { class: 'ghost', onclick: () => chooseMe() }, '換人')),
+    h('h2', null, '還沒完成'),
+    h('ul', { class: 'rows' }, lists.map(([k, t, l]) => row(() => go('list', { list: k }), k === 'todo' ? '我負責的待辦' : t, l.slice(0, 3).map(x => x.text).join('、') + (l.length > 3 ? '…' : ''), l.length ? `${l.length} 項` : '✓'))),
+    h('h2', null, '我的帳'),
+    estimatePanel(),
+    h('ul', { class: 'rows' }, debts.length ? debts.map(p => row(() => go('money'), p.from === who ? `要給 ${nameOf(p.to)}` : `${nameOf(p.from)} 要給你`, '', money(p.amount, p.c))) : row(() => go('money'), '目前不用收付款')),
+    h('h2', null, '我想去的'),
+    h('ul', { class: 'rows' }, liked.map(x => row(() => editItem(x), x.title, [x.area, `${likesOf(x).length} 人想去`].filter(Boolean).join('・'))),
+      row(() => go('plan', { day: '', pool: 'spots' }), liked.length ? '去看其他地方' : '去投票', `待排有 ${pool.length} 個地方`)),
+    h('h2', null, '我的行程'),
+    days.map(([d, l]) => [h('p', { class: 'hint' }, `${shortDate(d)}（${weekday(d)}）${S.trip.dayTitles?.[d] || ''}`),
+      h('ul', { class: 'rows' }, l.map(x => row(() => go('plan', { day: d }), x.title + (x.pending && !x.title.includes('待') ? '（待定）' : ''), x.place, x.time)))]),
+    h('p', { class: 'hint' }, '這一頁只是幫你篩選，不是私人空間。拿到連結的人都能切換成其他人來看。'),
   ];
 }
 
@@ -509,11 +537,11 @@ function render() {
   if (!S.trip || S.dragging) return;
   const [cls, txt] = status(), strip0 = $('.days')?.scrollLeft, areaX = $('.areas')?.scrollLeft || 0;
   $('#top').replaceChildren(h('div', null, h('h1', null, S.trip.title), h('p', null, countdown())), h('span', { class: 'sync ' + cls }, txt));
-  $('#main').replaceChildren(...[{ plan: planView, list: listView, money: moneyView, more: moreView }[S.tab]()].flat(9).filter(Boolean));
+  $('#main').replaceChildren(...[{ plan: planView, list: listView, money: moneyView, mine: mineView, more: moreView }[S.tab]()].flat(9).filter(Boolean));
   if ($('.areas')) $('.areas').scrollLeft = areaX;
   if (strip0 != null && $('.days')) $('.days').scrollLeft = strip0;
   const nav = $('#nav'); nav.hidden = false;
-  nav.replaceChildren(...[['plan', '🗓️', '行程'], ['list', '🧳', '清單'], ['money', '💴', '分帳'], ['more', '⋯', '更多']].map(([k, i, t]) =>
+  nav.replaceChildren(...[['plan', '🗓️', '行程'], ['list', '🧳', '清單'], ['money', '💴', '分帳'], ['mine', '👤', '我的'], ['more', '⋯', '更多']].map(([k, i, t]) =>
     h('button', { 'aria-current': S.tab === k ? 'page' : null, onclick: () => { S.tab = k; render(); scrollTo(0, 0); } }, h('span', { 'aria-hidden': 'true' }, i), t)));
 }
 function message(title, text, ...extra) {
