@@ -9,7 +9,7 @@ const CATS = {
 };
 const TZ = { JP: '日本時間', TW: '台灣時間' };
 const COLS = ['items', 'checks', 'expenses'];
-const S = { trip: null, items: [], checks: [], expenses: [], tab: 'plan', day: null, list: 'pack', meta: {}, dragging: false };
+const S = { trip: null, items: [], checks: [], expenses: [], tab: 'plan', day: null, list: 'pack', pool: 'spots', area: '', meta: {}, dragging: false };
 let db, tripId;
 
 // ---------- 小工具 ----------
@@ -101,11 +101,12 @@ function openForm({ title, fields, value = {}, onSave, onDelete, saveText = '儲
       input = h('textarea', { rows: f.rows || 3, value: v, placeholder: f.ph || '' });
       getters[f.key] = () => input.value.trim();
     } else {
-      input = h('input', { type: f.type || 'text', value: f.type === 'number' ? v || '' : v, placeholder: f.ph || '', maxLength: f.type && f.type !== 'text' ? null : 300 });
+      input = h('input', { type: f.type || 'text', value: f.type === 'number' ? v || '' : v, placeholder: f.ph || '', maxLength: f.type && f.type !== 'text' ? null : 300, list: f.options ? 'dl-' + f.key : null });
+      if (f.options) f.extra = h('datalist', { id: 'dl-' + f.key }, f.options.map(o => h('option', { value: o })));
       if (f.type === 'number') { input.min = f.step ? 0 : 1; input.step = f.step || 1; input.inputMode = f.step ? 'decimal' : 'numeric'; }
       getters[f.key] = () => f.type === 'number' ? Number(input.value) : input.value.trim();
     }
-    return rows[f.key] = h('label', { class: f.half ? 'half' : '' }, h('span', null, f.label), input);
+    return rows[f.key] = h('label', { class: f.half ? 'half' : '' }, h('span', null, f.label), input, f.extra);
   });
   const err = h('p', { class: 'err', role: 'alert' });
   const form = h('form', {
@@ -134,6 +135,9 @@ const changed = (old, v) => Object.fromEntries(Object.entries(v).filter(([k, x])
 // ---------- 行程 ----------
 const CURRENCY = [['JPY', '日圓 ¥'], ['TWD', '台幣 NT$']];
 const dayOptions = () => [['', '待安排'], ...daysBetween(S.trip.start, S.trip.end).map(d => [d, `${shortDate(d)}（${weekday(d)}）`])];
+const areas = () => [...new Set(S.items.map(x => x.area).filter(Boolean))];
+const likesOf = x => memberIds().filter(m => x.likes?.[m]);
+const like = x => me() ? patch('items', x.id, { ['likes.' + me()]: !x.likes?.[me()] }) : chooseMe();
 function schedule(x) {
   openForm({
     title: `把「${x.title}」排進`, saveText: '排進去', value: { day: S.trip.start },
@@ -157,7 +161,10 @@ function editItem(item) {
       { key: 'endTime', label: '結束', type: 'time', half: true, show: set },
       { key: 'tz', label: '出發時區', type: 'select', half: true, def: 'JP', options: Object.entries(TZ), show: fly },
       { key: 'endTz', label: '抵達時區', type: 'select', half: true, def: 'JP', options: Object.entries(TZ), show: fly },
-      { key: 'place', label: '地點', ph: '地名或地址，會連到 Google 地圖' },
+      { key: 'place', label: '地點', ph: '地名或地址，會自動連到 Google 地圖' },
+      { key: 'mapUrl', label: 'Google 地圖連結（可不填）', type: 'url', ph: '貼上地圖 App 分享的連結' },
+      { key: 'routeUrl', label: '搭車路線連結（可不填）', type: 'url', ph: '不填會自動從上一站規劃', show: set },
+      { key: 'area', label: '區域', ph: '例如：淺草', options: areas() },
       { key: 'hours', label: '營業時間', ph: '例如：10:00–20:00，週三公休', show: v => !fly(v) && v.cat !== 'stay' },
       { key: 'cost', label: '預估花費', type: 'number', half: true },
       { key: 'currency', label: '幣別', type: 'select', half: true, def: 'JPY', options: CURRENCY },
@@ -171,7 +178,7 @@ function editItem(item) {
       if (!v.day) v.time = v.endTime = '';
       if (v.cat !== 'flight') v.tz = v.endTz = 'JP';
       const others = dayItems(S.items, v.day).filter(x => x.id !== item?.id);
-      if (!item) put('items', newId(), { ...v, order: orderAt(others, slotFor(others, v.time)) });
+      if (!item) put('items', newId(), { ...v, by: me() || '', likes: !v.day && me() ? { [me()]: true } : {}, order: orderAt(others, slotFor(others, v.time)) });
       else {
         const c = changed(item, v);
         if ('day' in c || 'time' in c) c.order = orderAt(others, slotFor(others, v.time));
@@ -226,23 +233,66 @@ function itemCard(x, i, list) {
       x.endTime && h('span', null, x.endTime, mixed && h('small', null, TZ[x.endTz]?.slice(0, 2)))),
     h('div', { class: 'card' },
       h('button', { class: 'body', onclick: () => editItem(x), 'aria-label': `編輯 ${x.title}` },
-        h('span', { class: 'cat' }, `${icon} ${cat}`, x.pending && h('b', null, '待定')),
+        h('span', { class: 'cat' }, `${icon} ${cat}${x.area && !x.day ? '・' + x.area : ''}`, x.pending && h('b', null, '待定')),
         h('strong', null, x.title),
         x.place && h('span', { class: 'place' }, x.place),
         x.hours && h('span', { class: 'place' }, '營業時間 ' + x.hours),
         x.cost > 0 && h('span', { class: 'place' }, `預估 ${money(x.cost, x.currency)}${x.costType === 'all' ? '（總金額）' : '／人'}`),
         x.note && h('span', { class: 'note' }, x.note),
+        !x.day && likesOf(x).length > 0 && h('span', { class: 'who' }, '♥ ' + likesOf(x).map(nameOf).join('、')),
         x.who?.length > 0 && h('span', { class: 'who' }, '👤 ' + x.who.map(nameOf).join('、'))),
       h('div', { class: 'links' },
+        !x.day && h('button', { onclick: () => like(x), 'aria-pressed': String(!!x.likes?.[me()]) }, `${x.likes?.[me()] ? '♥' : '♡'} 想去 ${likesOf(x).length || ''}`),
         !x.day && h('button', { onclick: () => schedule(x) }, '排進某一天'),
-        x.place && h('a', { href: mapUrl(x.place), target: '_blank', rel: 'noopener' }, '地圖'),
-        x.day && x.place && prev && prev.place !== x.place && h('a', { href: routeUrl(prev.place, x.place), target: '_blank', rel: 'noopener' }, '從上一站搭車'),
+        (isUrl(x.mapUrl) || x.place) && h('a', { href: isUrl(x.mapUrl) ? x.mapUrl : mapUrl(x.place), target: '_blank', rel: 'noopener' }, '地圖'),
+        isUrl(x.routeUrl) && x.day ? h('a', { href: x.routeUrl, target: '_blank', rel: 'noopener' }, '搭車路線') : x.day && x.place && prev && prev.place !== x.place && h('a', { href: routeUrl(prev.place, x.place), target: '_blank', rel: 'noopener' }, '從上一站搭車'),
         isUrl(x.url) && h('a', { href: x.url, target: '_blank', rel: 'noopener' }, '網址'))),
-    h('div', { class: 'sort' },
+    x.day && h('div', { class: 'sort' },
       h('button', { 'aria-label': `${x.title} 上移`, disabled: i === 0, onclick: () => moveItem(list, i, i - 1) }, '▲'),
       h('button', { class: 'grip', 'aria-label': `拖曳 ${x.title}`, tabIndex: -1, onpointerdown: e => startDrag(e, li, list) }, '⠿'),
       h('button', { 'aria-label': `${x.title} 下移`, disabled: i === list.length - 1, onclick: () => moveItem(list, i, i + 1) }, '▼')));
   return li;
+}
+// ---------- 找靈感 ----------
+const SEARCH = [['Threads', 'https://www.threads.com/search?q='], ['Instagram', 'https://www.instagram.com/explore/search/keyword/?q='], ['Google 地圖', 'https://www.google.com/maps/search/?api=1&query=']];
+function editIdea(list, x) {
+  const link = list === 'link';
+  openForm({
+    title: (x ? '編輯' : '新增') + (link ? '推薦網站' : '關鍵字'), value: x,
+    fields: link ? [{ key: 'text', label: '名稱', required: true, ph: '例如：淺草美食整理' }, { key: 'url', label: '網址', type: 'url', required: true, ph: 'https://' }, { key: 'note', label: '說明' }]
+      : [{ key: 'text', label: '關鍵字', required: true, ph: '例如：下北澤 古著' }],
+    onSave: v => {
+      if (!x) return put('checks', newId(), { list, note: '', ...v, order: Date.now() });
+      const c = changed(x, v); if (Object.keys(c).length) patch('checks', x.id, c);
+    },
+    onDelete: x && (() => remove('checks', x, x.text)),
+  });
+}
+function ideasView() {
+  const get = l => S.checks.filter(x => x.list === l).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  const edit = (l, x) => h('button', { class: 'more', 'aria-label': `編輯 ${x.text}`, onclick: () => editIdea(l, x) }, '⋯');
+  const out = u => ({ href: u, target: '_blank', rel: 'noopener' });
+  const kw = get('kw'), link = get('link');
+  return [
+    h('div', { class: 'dayhead' }, h('h2', null, '社群關鍵字'), h('button', { class: 'ghost', onclick: () => editIdea('kw') }, '＋ 關鍵字')),
+    h('p', { class: 'hint' }, '點平台名稱就會直接搜尋，Threads 和 IG 可能要先登入。'),
+    kw.length ? h('ul', { class: 'rows ideas' }, kw.map(x => h('li', null, h('div', { class: 'grow' }, h('strong', null, x.text),
+      h('div', { class: 'links' }, SEARCH.map(([n, u]) => h('a', out(u + encodeURIComponent(x.text)), n)))), edit('kw', x)))) : h('p', { class: 'empty' }, '還沒有關鍵字。'),
+    h('div', { class: 'dayhead' }, h('h2', null, '推薦網站'), h('button', { class: 'ghost', onclick: () => editIdea('link') }, '＋ 網站')),
+    link.length ? h('ul', { class: 'rows ideas' }, link.map(x => h('li', null, isUrl(x.url) ? h('a', { class: 'body grow', ...out(x.url) }, h('strong', null, x.text), x.note && h('small', null, x.note)) : h('span', { class: 'body grow' }, x.text), edit('link', x)))) : h('p', { class: 'empty' }, '看到不錯的整理文章或貼文，把網址存在這裡。'),
+  ];
+}
+function poolView() {
+  const all = dayItems(S.items, ''), as = [...new Set(all.map(x => x.area).filter(Boolean))], area = as.includes(S.area) ? S.area : '';
+  const list = all.filter(x => !area || x.area === area).sort((a, b) => likesOf(b).length - likesOf(a).length);
+  return [
+    h('div', { class: 'seg' }, [['spots', '想去的地方'], ['ideas', '找靈感']].map(([k, t]) => h('button', { 'aria-pressed': String(S.pool === k), onclick: () => { S.pool = k; render(); } }, t))),
+    S.pool === 'ideas' ? ideasView() : [
+      h('p', { class: 'hint' }, '想去的地方都可以按「＋」加進來。喜歡就按「想去」，票數高的排前面，之後再排進行程。'),
+      as.length > 1 && h('div', { class: 'areas' }, ['', ...as].map(a => h('button', { 'aria-pressed': String(a === area), onclick: () => { S.area = a; render(); } }, a || '全部'))),
+      list.length ? h('ol', { class: 'line pool' }, list.map(itemCard)) : h('p', { class: 'empty' }, '還沒有想去的地方。看到想去的景點或店家，按「＋」先存起來。'),
+      h('button', { class: 'fab', 'aria-label': '新增行程', onclick: () => editItem() }, '＋')],
+  ];
 }
 function planView() {
   const days = daysBetween(S.trip.start, S.trip.end), list = dayItems(S.items, S.day), sorted = byTime(list), wait = S.day === '';
@@ -252,7 +302,7 @@ function planView() {
       h('small', null, '待排'), h('b', null, '📥'), h('i', null, dayItems(S.items, '').length || '')), days.map(d => h('button', {
       'aria-pressed': String(d === S.day), class: d === todayIn('Asia/Tokyo') ? 'today' : '', onclick: () => { S.day = d; render(); scrollTo(0, 0); },
     }, h('small', null, weekday(d)), h('b', null, +d.slice(8)), h('i', null, S.items.filter(x => x.day === d).length || '')))),
-    wait ? h('p', { class: 'hint' }, '想去但還沒決定哪天的地方先放這裡，之後再排進行程。') : h('div', { class: 'dayhead' },
+    ...(wait ? poolView() : [h('div', { class: 'dayhead' },
       h('button', {
         class: 'daytitle', onclick: () => openForm({
           title: `${shortDate(S.day)} 的主題`, value: { t: title }, fields: [{ key: 't', label: '主題', ph: '例如：淺草・上野' }],
@@ -260,8 +310,8 @@ function planView() {
         }),
       }, h('span', null, `${shortDate(S.day)}（${weekday(S.day)}）`), h('strong', null, title || '＋ 幫這天取個主題')),
       sorted.some((x, i) => x !== list[i]) && h('button', { class: 'ghost', onclick: () => renumber(sorted) }, '依時間排序')),
-    list.length ? h('ol', { class: wait ? 'line pool' : 'line' }, list.map(itemCard)) : h('p', { class: 'empty' }, wait ? '還沒有待安排的地方。看到想去的景點或店家，按「＋」先存起來。' : '這天還沒有行程。按右下角的「＋」新增第一筆。'),
-    h('button', { class: 'fab', 'aria-label': '新增行程', onclick: () => editItem() }, '＋'),
+    list.length ? h('ol', { class: 'line' }, list.map(itemCard)) : h('p', { class: 'empty' }, '這天還沒有行程。按右下角的「＋」新增第一筆。'),
+    h('button', { class: 'fab', 'aria-label': '新增行程', onclick: () => editItem() }, '＋')]),
   ];
 }
 
@@ -337,19 +387,20 @@ function editExpense(x) {
 }
 function converter() {
   openForm({
-    title: '日圓換算', saveText: '儲存匯率', value: { rate: S.trip.rate }, hint: '匯率是大家共用的，改了之後預估花費會一起更新。',
+    title: '日圓換算', saveText: '儲存匯率', value: { rate: S.trip.rate }, hint: '匯率是大家共用的，只用在這個換算。',
     fields: [{ key: 'jpy', label: '日圓金額', type: 'number', half: true }, { key: 'rate', label: '1 日圓 = 台幣', type: 'number', step: 'any', half: true, required: true }],
     live: v => v.jpy && v.rate ? `¥${v.jpy.toLocaleString('en-US')} ≈ NT$${Math.round(v.jpy * v.rate).toLocaleString('en-US')}` : '輸入金額就會換算',
     onSave: v => { if (v.rate !== S.trip.rate) patchTrip({ rate: v.rate }); },
   });
 }
 function estimatePanel() {
-  const who = me(), rate = S.trip.rate || 0, e = who && estimate(S.items, memberIds(), who, rate);
+  const who = me(), get = c => estimate(S.items.filter(x => x.day), memberIds(), who, c), e = who && get('JPY'), tw = who ? get('TWD').total : 0;
   return h('section', { class: 'panel' },
-    h('div', { class: 'total' }, h('span', null, who ? nameOf(who) + '的預估花費' : '個人預估花費'), who && h('strong', null, money(Math.round(e.total), 'TWD'))),
-    who ? h('p', { class: 'hint' }, e.total ? Object.entries(e.byCat).map(([c, n]) => `${(CATS[c] || CATS.other)[1]} ${money(Math.round(n), 'TWD')}`).join('・') + '。含待安排的地方。' : '在行程裡填「預估花費」，這裡就會加總，包含機票和住宿。')
+    h('div', { class: 'total' }, h('span', null, who ? nameOf(who) + '的預估花費' : '個人預估花費'), who && h('strong', null, money(Math.round(e.total), 'JPY'))),
+    tw > 0 && h('p', null, `另有台幣花費 ${money(Math.round(tw), 'TWD')}`),
+    who ? h('p', { class: 'hint' }, e.total || tw ? Object.entries(e.byCat).map(([c, n]) => `${(CATS[c] || CATS.other)[1]} ${money(Math.round(n), 'JPY')}`).join('・') + (e.total ? '。' : '') + '只算已排進日期的行程。' : '在行程裡填「預估花費」，這裡就會加總，包含機票和住宿。')
       : h('p', { class: 'hint' }, '選擇你是誰，就會加總你有參加的行程。'),
-    h('div', { class: 'btns' }, h('button', { class: 'ghost', onclick: converter }, `日圓換算（匯率 ${rate || '未設定'}）`),
+    h('div', { class: 'btns' }, h('button', { class: 'ghost', onclick: converter }, '日圓換算'),
       h('button', { class: 'ghost', onclick: () => chooseMe() }, who ? '換人' : '選擇我是誰')));
 }
 function moneyView() {
@@ -456,9 +507,10 @@ function countdown() {
 }
 function render() {
   if (!S.trip || S.dragging) return;
-  const [cls, txt] = status(), strip0 = $('.days')?.scrollLeft;
+  const [cls, txt] = status(), strip0 = $('.days')?.scrollLeft, areaX = $('.areas')?.scrollLeft || 0;
   $('#top').replaceChildren(h('div', null, h('h1', null, S.trip.title), h('p', null, countdown())), h('span', { class: 'sync ' + cls }, txt));
   $('#main').replaceChildren(...[{ plan: planView, list: listView, money: moneyView, more: moreView }[S.tab]()].flat(9).filter(Boolean));
+  if ($('.areas')) $('.areas').scrollLeft = areaX;
   if (strip0 != null && $('.days')) $('.days').scrollLeft = strip0;
   const nav = $('#nav'); nav.hidden = false;
   nav.replaceChildren(...[['plan', '🗓️', '行程'], ['list', '🧳', '清單'], ['money', '💴', '分帳'], ['more', '⋯', '更多']].map(([k, i, t]) =>

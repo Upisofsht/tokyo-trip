@@ -57,14 +57,14 @@ export function settle(bal) {
   return out;
 }
 
-// 一個人的預估花費（台幣）：只算他有參加的行程，總金額由參加的人平分。
-export function estimate(items, memberIds, who, rate) {
+// 一個人在某個幣別的預估花費：只算他有參加的行程，總金額由參加的人平分。
+export function estimate(items, memberIds, who, currency) {
   const byCat = {};
   let total = 0;
   for (const i of items) {
     const joined = memberIds.filter(m => !i.who?.length || i.who.includes(m));
-    if (!(i.cost > 0) || !joined.includes(who)) continue;
-    const n = i.cost / (i.costType === 'all' ? joined.length : 1) * (i.currency === 'TWD' ? 1 : rate);
+    if (!(i.cost > 0) || (i.currency || 'JPY') !== currency || !joined.includes(who)) continue;
+    const n = i.cost / (i.costType === 'all' ? joined.length : 1);
     byCat[i.cat] = (byCat[i.cat] || 0) + n; total += n;
   }
   return { total, byCat };
