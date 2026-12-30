@@ -36,6 +36,8 @@ const me = () => { const m = store.get('me:' + tripId); return memberIds().inclu
 const money = (n, c) => (c === 'JPY' ? '¥' : 'NT$') + Number(n || 0).toLocaleString('en-US');
 const isUrl = s => /^https?:\/\//i.test(s || '');
 const mapUrl = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+// 不給起點，Google 地圖就會用手機目前的位置。
+const fromHereUrl = q => 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=' + encodeURIComponent(q);
 const routeUrl = (a, b) => `https://www.google.com/maps/dir/?api=1&travelmode=transit&origin=${encodeURIComponent(a)}&destination=${encodeURIComponent(b)}`;
 
 let toastTimer;
@@ -245,6 +247,7 @@ function itemCard(x, i, list) {
         !x.day && h('button', { onclick: () => like(x), 'aria-pressed': String(!!x.likes?.[me()]) }, `${x.likes?.[me()] ? '♥' : '♡'} 想去 ${likesOf(x).length || ''}`),
         !x.day && h('button', { onclick: () => schedule(x) }, '排進某一天'),
         (isUrl(x.mapUrl) || x.place) && h('a', { href: isUrl(x.mapUrl) ? x.mapUrl : mapUrl(x.place), target: '_blank', rel: 'noopener' }, '地圖'),
+        x.place && !(x.cat === 'flight' && x.tz === 'TW') && h('a', { href: fromHereUrl(x.place), target: '_blank', rel: 'noopener' }, '從這裡出發'),
         isUrl(x.routeUrl) && x.day ? h('a', { href: x.routeUrl, target: '_blank', rel: 'noopener' }, '搭車路線') : x.day && x.place && prev && prev.place !== x.place && h('a', { href: routeUrl(prev.place, x.place), target: '_blank', rel: 'noopener' }, '從上一站搭車'),
         isUrl(x.url) && h('a', { href: x.url, target: '_blank', rel: 'noopener' }, '網址'))),
     x.day && h('div', { class: 'sort' },
