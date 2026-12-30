@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 把 TRIP_ID 換成你的行程代碼（網址 # 後面那串）。真正的代碼不要放進公開的 repo。
+    function open(trip) { return trip == 'TRIP_ID'; }
+    function small() { return request.resource.data.size() <= 25; }
+
+    match /trips/{trip} {
+      allow get: if open(trip);
+      allow create, update: if open(trip) && small()
+        && request.resource.data.keys().hasAll(['title', 'start', 'end', 'members']);
+      match /{col}/{id} {
+        allow read, delete: if open(trip) && col in ['items', 'checks', 'expenses'];
+        allow create, update: if open(trip) && col in ['items', 'checks', 'expenses'] && small();
+      }
+    }
+  }
+}
