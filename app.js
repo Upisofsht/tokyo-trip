@@ -257,7 +257,9 @@ function itemCard(x, i, list) {
   return li;
 }
 // ---------- 找靈感 ----------
-const SEARCH = [['Threads', 'https://www.threads.com/search?q='], ['Instagram', 'https://www.instagram.com/explore/search/keyword/?q='], ['Google 地圖', 'https://www.google.com/maps/search/?api=1&query=']];
+// IG 和 Threads 的搜尋網址會被手機 App 攔走又不帶關鍵字，所以改用 Google 找這兩站的貼文。
+const google = q => 'https://www.google.com/search?q=' + encodeURIComponent(q);
+const SEARCH = [['Threads 貼文', k => google(k + ' (site:threads.com OR site:threads.net)')], ['IG 貼文', k => google(k + ' site:instagram.com')], ['Google 地圖', mapUrl]];
 function editIdea(list, x) {
   const link = list === 'link';
   openForm({
@@ -278,9 +280,9 @@ function ideasView() {
   const kw = get('kw'), link = get('link');
   return [
     h('div', { class: 'dayhead' }, h('h2', null, '社群關鍵字'), h('button', { class: 'ghost', onclick: () => editIdea('kw') }, '＋ 關鍵字')),
-    h('p', { class: 'hint' }, '點平台名稱就會直接搜尋，Threads 和 IG 可能要先登入。'),
+    h('p', { class: 'hint' }, '點「Threads 貼文」或「IG 貼文」會用 Google 找貼文。想在 App 裡搜尋，就按「複製」，再到 App 的搜尋貼上。'),
     kw.length ? h('ul', { class: 'rows ideas' }, kw.map(x => h('li', null, h('div', { class: 'grow' }, h('strong', null, x.text),
-      h('div', { class: 'links' }, SEARCH.map(([n, u]) => h('a', out(u + encodeURIComponent(x.text)), n)))), edit('kw', x)))) : h('p', { class: 'empty' }, '還沒有關鍵字。'),
+      h('div', { class: 'links' }, SEARCH.map(([n, u]) => h('a', out(u(x.text)), n)), h('button', { onclick: () => copy(x.text, '已複製，到 App 的搜尋貼上') }, '複製'))), edit('kw', x)))) : h('p', { class: 'empty' }, '還沒有關鍵字。'),
     h('div', { class: 'dayhead' }, h('h2', null, '推薦網站'), h('button', { class: 'ghost', onclick: () => editIdea('link') }, '＋ 網站')),
     link.length ? h('ul', { class: 'rows ideas' }, link.map(x => h('li', null, isUrl(x.url) ? h('a', { class: 'body grow', ...out(x.url) }, h('strong', null, x.text), x.note && h('small', null, x.note)) : h('span', { class: 'body grow' }, x.text), edit('link', x)))) : h('p', { class: 'empty' }, '看到不錯的整理文章或貼文，把網址存在這裡。'),
   ];
