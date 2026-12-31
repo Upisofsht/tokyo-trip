@@ -94,3 +94,23 @@ export function toICS(items) {
   }
   return [...out, 'END:VCALENDAR', ''].map(l => l && fold(l)).join('\r\n');
 }
+
+// 用真正的時刻比較，所以手機時區不同、航班跨時區都不會算錯。
+export function instant(day, time, tz) {
+  const [y, m, d] = day.split('-').map(Number), [h, mi] = time.split(':').map(Number);
+  return Date.UTC(y, m - 1, d, h - OFFSET[tz || 'JP'], mi);
+}
+// 現在：已開始、還沒結束的最後一筆（沒填結束時間就算 3 小時）。接下來：第一筆還沒開始的。
+export function nowNext(items, now) {
+  const list = items.filter(x => x.day && x.time).map(x => {
+    const start = instant(x.day, x.time, x.tz);
+    let end = x.endTime ? instant(x.day, x.endTime, x.endTz) : start + 108e5;
+    if (end <= start) end += 864e5;
+    return { x, start, end };
+  }).sort((a, b) => a.start - b.start);
+  return { current: list.filter(o => o.start <= now && now < o.end).pop() || null, next: list.find(o => o.start > now) || null };
+}
+export function until(ms) {
+  const m = Math.max(1, Math.round(ms / 6e4)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d} 天${h % 24 ? ` ${h % 24} 小時` : ''}後` : h ? `${h} 小時${m % 60 ? ` ${m % 60} 分` : ''}後` : `${m} 分鐘後`;
+}

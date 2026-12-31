@@ -1,6 +1,6 @@
 import * as fb from './vendor/firebase.js';
 import * as config from './config.js';
-import { daysBetween, weekday, shortDate, todayIn, dayItems, between, slotFor, byTime, balances, settle, estimate, toICS } from './logic.js';
+import { daysBetween, weekday, shortDate, todayIn, dayItems, between, slotFor, byTime, balances, settle, estimate, toICS, nowNext, until } from './logic.js';
 
 const $ = s => document.querySelector(s);
 const CATS = {
@@ -9,7 +9,7 @@ const CATS = {
 };
 const TZ = { JP: '日本時間', TW: '台灣時間' };
 const COLS = ['items', 'checks', 'expenses'];
-const S = { trip: null, items: [], checks: [], expenses: [], tab: 'plan', day: null, list: 'pack', pool: 'spots', area: '', meta: {}, dragging: false };
+const S = { trip: null, items: [], checks: [], expenses: [], tab: 'home', day: null, list: 'pack', pool: 'spots', area: '', meta: {}, dragging: false };
 let db, tripId;
 
 // ---------- 小工具 ----------
@@ -227,6 +227,13 @@ function startDrag(e, li, list) {
   addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
   raf = requestAnimationFrame(tick);
 }
+function routeLinks(x, prev) {
+  return [
+    (isUrl(x.mapUrl) || x.place) && h('a', { href: isUrl(x.mapUrl) ? x.mapUrl : mapUrl(x.place), target: '_blank', rel: 'noopener' }, '地圖'),
+    x.place && !(x.cat === 'flight' && x.tz === 'TW') && h('a', { href: fromHereUrl(x.place), target: '_blank', rel: 'noopener' }, '從這裡出發'),
+    isUrl(x.routeUrl) && x.day ? h('a', { href: x.routeUrl, target: '_blank', rel: 'noopener' }, '搭車路線') : x.day && x.place && prev && prev.place !== x.place && h('a', { href: routeUrl(prev.place, x.place), target: '_blank', rel: 'noopener' }, '從上一站搭車'),
+  ];
+}
 function itemCard(x, i, list) {
   const [icon, cat] = CATS[x.cat] || CATS.other, prev = list.slice(0, i).reverse().find(p => p.place);
   const mixed = x.cat === 'flight' && x.tz !== x.endTz;
@@ -246,9 +253,7 @@ function itemCard(x, i, list) {
       h('div', { class: 'links' },
         !x.day && h('button', { onclick: () => like(x), 'aria-pressed': String(!!x.likes?.[me()]) }, `${x.likes?.[me()] ? '♥' : '♡'} 想去 ${likesOf(x).length || ''}`),
         !x.day && h('button', { onclick: () => schedule(x) }, '排進某一天'),
-        (isUrl(x.mapUrl) || x.place) && h('a', { href: isUrl(x.mapUrl) ? x.mapUrl : mapUrl(x.place), target: '_blank', rel: 'noopener' }, '地圖'),
-        x.place && !(x.cat === 'flight' && x.tz === 'TW') && h('a', { href: fromHereUrl(x.place), target: '_blank', rel: 'noopener' }, '從這裡出發'),
-        isUrl(x.routeUrl) && x.day ? h('a', { href: x.routeUrl, target: '_blank', rel: 'noopener' }, '搭車路線') : x.day && x.place && prev && prev.place !== x.place && h('a', { href: routeUrl(prev.place, x.place), target: '_blank', rel: 'noopener' }, '從上一站搭車'),
+        routeLinks(x, prev),
         isUrl(x.url) && h('a', { href: x.url, target: '_blank', rel: 'noopener' }, '網址'))),
     x.day && h('div', { class: 'sort' },
       h('button', { 'aria-label': `${x.title} 上移`, disabled: i === 0, onclick: () => moveItem(list, i, i - 1) }, '▲'),
@@ -424,6 +429,54 @@ function moneyView() {
   ];
 }
 
+// ---------- 首頁 ----------
+function askAI() {
+  openForm({
+    title: '問 AI', saveText: '複製問題和行程', hint: '會把你的問題和整份行程一起複製，貼到 Claude 或其他 AI 就能問。不包含共用連結、名字和帳目。',
+    fields: [{ key: 'q', label: '想問什麼', type: 'textarea', required: true, ph: '例如：今天下雨，下午可以改去哪裡？' }],
+    onSave: v => {
+      const now = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Tokyo', dateStyle: 'full', timeStyle: 'short' }).format(new Date());
+      copy(`以下是我們六個人的東京行程，請用繁體中文、根據行程回答最後的問題。營業時間、票價、班次請先上網確認，不確定就直接說。\n現在的日本時間：${now}\n\n${asText(true)}\n\n我的問題：${v.q}`, '已複製，貼到 AI 的對話框');
+    },
+  });
+}
+function homeView() {
+  const who = me(), now = Date.now(), today = todayIn('Asia/Tokyo'), { start, end } = S.trip;
+  const mine = S.items.filter(x => x.day && (!who || !x.who?.length || x.who.includes(who)));
+  const { current, next } = nowNext(mine, now), during = today >= start && today <= end;
+  const day = during ? today : start, list = dayItems(mine, day);
+  const prevOf = x => { const l = dayItems(mine, x.day); return l.slice(0, l.indexOf(x)).reverse().find(p => p.place); };
+  const card = (label, x, when) => h('section', { class: `panel next c-${x.cat in CATS ? x.cat : 'other'}` },
+    h('p', { class: 'when' }, h('b', null, label), ' ' + when),
+    h('button', { class: 'body', onclick: () => editItem(x), 'aria-label': `編輯 ${x.title}` },
+      h('strong', null, x.title),
+      h('span', null, `${shortDate(x.day)}（${weekday(x.day)}）${x.time}${x.tz === 'TW' ? '（台灣時間）' : ''}${x.endTime ? ' – ' + x.endTime + (x.endTz !== x.tz ? `（${TZ[x.endTz]}）` : '') : ''}`),
+      x.place && h('span', null, x.place), x.hours && h('span', null, '營業時間 ' + x.hours), x.note && h('span', null, x.note)),
+    h('div', { class: 'links' }, routeLinks(x, prevOf(x))));
+  const stay = S.items.find(x => x.cat === 'stay' && x.day && x.place), out = u => ({ href: u, target: '_blank', rel: 'noopener' });
+  const top = dayItems(S.items, '').filter(x => likesOf(x).length).sort((a, b) => likesOf(b).length - likesOf(a).length).slice(0, 5);
+  const link = (u, t, sub) => h('li', null, h('a', { class: 'body', ...out(u) }, h('span', null, h('strong', null, t), sub && h('small', null, sub))));
+  return [
+    !who && h('button', { class: 'ghost wide', onclick: () => chooseMe() }, '先選擇你是誰，只看跟你有關的行程'),
+    current && card('現在', current.x, current.x.endTime ? `到 ${current.x.endTime}` : ''),
+    next && card('接下來', next.x, until(next.start - now)),
+    !current && !next && h('section', { class: 'panel' }, h('p', null, today > end ? '旅程結束，辛苦了。記得到「分帳」結清。' : '接下來沒有填時間的行程。')),
+    h('button', { class: 'primary wide', onclick: askAI }, '💬 問 AI'),
+    h('div', { class: 'dayhead' }, h('h2', null, `${during ? '今天' : '第一天'} ${shortDate(day)}（${weekday(day)}）${S.trip.dayTitles?.[day] || ''}`), h('button', { class: 'ghost', onclick: () => go('plan', { day }) }, '看完整行程')),
+    list.length ? h('ul', { class: 'rows' }, list.map(x => h('li', { class: x === current?.x ? 'on' : '' }, h('button', { class: 'body', onclick: () => editItem(x) },
+      h('span', null, h('strong', null, x.title), x.place && h('small', null, x.place)), h('b', null, x.time || '—'))))) : h('p', { class: 'hint' }, '這天還沒有行程。'),
+    h('h2', null, '搭車'),
+    h('ul', { class: 'rows' },
+      stay && link(isUrl(stay.routeUrl) ? stay.routeUrl : fromHereUrl(stay.place), '從這裡回住處', stay.place),
+      link(fromHereUrl('成田空港 第1ターミナル'), '從這裡去成田機場 T1', '回程搭機用'),
+      link('https://transit.yahoo.co.jp/diainfo/area/4', '電車有沒有誤點', '關東各線運行情報，日文'),
+      link('https://www.keisei.co.jp/', '京成電鐵官網', '往返成田和住處的路線，日文')),
+    h('h2', null, '大家最想去的'),
+    h('ul', { class: 'rows' }, top.map(x => h('li', null, h('button', { class: 'body', onclick: () => editItem(x) }, h('span', null, h('strong', null, x.title), h('small', null, [x.area, x.hours].filter(Boolean).join('・'))), h('b', null, `♥ ${likesOf(x).length}`)))),
+      h('li', null, h('button', { class: 'body', onclick: () => go('plan', { day: '', pool: 'spots' }) }, h('strong', null, top.length ? '看全部想去的地方' : '還沒有人投票，去投票')))),
+  ];
+}
+
 // ---------- 我的 ----------
 const go = (tab, set = {}) => { Object.assign(S, { tab }, set); render(); scrollTo(0, 0); };
 function mineView() {
@@ -456,14 +509,15 @@ function mineView() {
 }
 
 // ---------- 更多 ----------
-function asText() {
+function asText(full) {
+  const extra = x => full ? [x.hours && '營業時間 ' + x.hours, x.note].filter(Boolean).map(t => '｜' + t.replace(/\n/g, ' ')).join('') : '';
   return [S.trip.title, ...daysBetween(S.trip.start, S.trip.end).flatMap(d => {
     const l = dayItems(S.items, d), t = S.trip.dayTitles?.[d];
     return ['', `【${shortDate(d)}（${weekday(d)}）${t ? ' ' + t : ''}】`, ...(l.length ? l.map(x => {
       const z = k => x.cat === 'flight' && x.tz !== x.endTz ? `（${TZ[x[k]]?.slice(0, 2)}）` : '';
-      return `・${x.time ? x.time + z('tz') + (x.endTime ? '–' + x.endTime + z('endTz') : '') + ' ' : ''}${x.title}${x.pending ? '（待定）' : ''}${x.place ? '｜' + x.place : ''}`;
+      return `・${x.time ? x.time + z('tz') + (x.endTime ? '–' + x.endTime + z('endTz') : '') + ' ' : ''}${x.title}${x.pending ? '（待定）' : ''}${x.place ? '｜' + x.place : ''}${extra(x)}`;
     }) : ['・（空）'])];
-  }), ...(dayItems(S.items, '').length ? ['', '【待安排】', ...dayItems(S.items, '').map(x => `・${x.title}${x.place ? '｜' + x.place : ''}`)] : [])].join('\n');
+  }), ...(dayItems(S.items, '').length ? ['', '【待安排】', ...dayItems(S.items, '').map(x => `・${x.title}${x.place ? '｜' + x.place : ''}${extra(x)}`)] : [])].join('\n');
 }
 async function copy(text, ok) {
   try { await navigator.clipboard.writeText(text); toast(ok); }
@@ -542,11 +596,11 @@ function render() {
   if (!S.trip || S.dragging) return;
   const [cls, txt] = status(), strip0 = $('.days')?.scrollLeft, areaX = $('.areas')?.scrollLeft || 0;
   $('#top').replaceChildren(h('div', null, h('h1', null, S.trip.title), h('p', null, countdown())), h('span', { class: 'sync ' + cls }, txt));
-  $('#main').replaceChildren(...[{ plan: planView, list: listView, money: moneyView, mine: mineView, more: moreView }[S.tab]()].flat(9).filter(Boolean));
+  $('#main').replaceChildren(...[{ home: homeView, plan: planView, list: listView, money: moneyView, mine: mineView, more: moreView }[S.tab]()].flat(9).filter(Boolean));
   if ($('.areas')) $('.areas').scrollLeft = areaX;
   if (strip0 != null && $('.days')) $('.days').scrollLeft = strip0;
   const nav = $('#nav'); nav.hidden = false;
-  nav.replaceChildren(...[['plan', '🗓️', '行程'], ['list', '🧳', '清單'], ['money', '💴', '分帳'], ['mine', '👤', '我的'], ['more', '⋯', '更多']].map(([k, i, t]) =>
+  nav.replaceChildren(...[['home', '🏠', '首頁'], ['plan', '🗓️', '行程'], ['list', '🧳', '清單'], ['money', '💴', '分帳'], ['mine', '👤', '我的'], ['more', '⋯', '更多']].map(([k, i, t]) =>
     h('button', { 'aria-current': S.tab === k ? 'page' : null, onclick: () => { S.tab = k; render(); scrollTo(0, 0); } }, h('span', { 'aria-hidden': 'true' }, i), t)));
 }
 function message(title, text, ...extra) {
@@ -596,6 +650,8 @@ function start() {
   for (const c of COLS) fb.onSnapshot(fb.collection(db, 'trips', tripId, c), opt, s => {
     S.meta[c] = s.metadata; S[c] = s.docs.map(d => ({ ...d.data(), id: d.id })); render();
   }, fail);
+  const tick = () => { if (S.tab === 'home' && !document.hidden) render(); };
+  setInterval(tick, 6e4); document.addEventListener('visibilitychange', tick);
   addEventListener('online', render); addEventListener('offline', render);
 }
 $('#dlg').addEventListener('click', e => { if (e.target === $('#dlg')) $('#dlg').close(); });
