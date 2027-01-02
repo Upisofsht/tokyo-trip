@@ -168,6 +168,7 @@ function editItem(item) {
       { key: 'routeUrl', label: '搭車路線連結（可不填）', type: 'url', ph: '不填會自動從上一站規劃', show: set },
       { key: 'area', label: '區域', ph: '例如：淺草', options: areas() },
       { key: 'hours', label: '營業時間', ph: '例如：10:00–20:00，週三公休', show: v => !fly(v) && v.cat !== 'stay' },
+      { key: 'score', label: '食べログ評分', type: 'number', step: '0.01', show: v => v.cat === 'food' },
       { key: 'cost', label: '預估花費', type: 'number', half: true },
       { key: 'currency', label: '幣別', type: 'select', half: true, def: 'JPY', options: CURRENCY },
       { key: 'costType', label: '花費算法', type: 'select', def: 'each', options: [['each', '每人的金額'], ['all', '總金額，由參加的人平分']], show: v => v.cost > 0 },
@@ -244,6 +245,7 @@ function itemCard(x, i, list) {
       h('button', { class: 'body', onclick: () => editItem(x), 'aria-label': `編輯 ${x.title}` },
         h('span', { class: 'cat' }, `${icon} ${cat}${x.area && !x.day ? '・' + x.area : ''}`, x.pending && h('b', null, '待定')),
         h('strong', null, x.title),
+        x.score > 0 && h('span', { class: 'score' }, `★ ${Number(x.score).toFixed(2)} 食べログ`, x.award && h('b', null, x.award)),
         x.place && h('span', { class: 'place' }, x.place),
         x.hours && h('span', { class: 'place' }, '營業時間 ' + x.hours),
         x.cost > 0 && h('span', { class: 'place' }, `預估 ${money(x.cost, x.currency)}${x.costType === 'all' ? '（總金額）' : '／人'}`),
@@ -254,7 +256,8 @@ function itemCard(x, i, list) {
         !x.day && h('button', { onclick: () => like(x), 'aria-pressed': String(!!x.likes?.[me()]) }, `${x.likes?.[me()] ? '♥' : '♡'} 想去 ${likesOf(x).length || ''}`),
         !x.day && h('button', { onclick: () => schedule(x) }, '排進某一天'),
         routeLinks(x, prev),
-        isUrl(x.url) && h('a', { href: x.url, target: '_blank', rel: 'noopener' }, '網址'))),
+        isUrl(x.scoreUrl) && h('a', { href: x.scoreUrl, target: '_blank', rel: 'noopener' }, '食べログ'),
+        isUrl(x.url) && x.url !== x.scoreUrl && h('a', { href: x.url, target: '_blank', rel: 'noopener' }, '網址'))),
     x.day && h('div', { class: 'sort' },
       h('button', { 'aria-label': `${x.title} 上移`, disabled: i === 0, onclick: () => moveItem(list, i, i - 1) }, '▲'),
       h('button', { class: 'grip', 'aria-label': `拖曳 ${x.title}`, tabIndex: -1, onpointerdown: e => startDrag(e, li, list) }, '⠿'),
@@ -294,11 +297,11 @@ function ideasView() {
 }
 function poolView() {
   const all = dayItems(S.items, ''), as = [...new Set(all.map(x => x.area).filter(Boolean))], area = as.includes(S.area) ? S.area : '';
-  const list = all.filter(x => !area || x.area === area).sort((a, b) => likesOf(b).length - likesOf(a).length);
+  const list = all.filter(x => !area || x.area === area).sort((a, b) => likesOf(b).length - likesOf(a).length || (b.score || 0) - (a.score || 0));
   return [
     h('div', { class: 'seg' }, [['spots', '想去的地方'], ['ideas', '找靈感']].map(([k, t]) => h('button', { 'aria-pressed': String(S.pool === k), onclick: () => { S.pool = k; render(); } }, t))),
     S.pool === 'ideas' ? ideasView() : [
-      h('p', { class: 'hint' }, '想去的地方都可以按「＋」加進來。喜歡就按「想去」，每一區裡票數高的排前面。'),
+      h('p', { class: 'hint' }, '想去的地方都可以按「＋」加進來。喜歡就按「想去」，每一區裡票數高的排前面，同票看食べログ評分（3.5 以上就算很好）。'),
       as.length > 1 && h('div', { class: 'areas' }, ['', ...as].map(a => h('button', { 'aria-pressed': String(a === area), onclick: () => { S.area = a; render(); } }, a || '全部'))),
       list.length ? (area || !as.length ? [area] : [...as, '']).map(a => [a, area || !as.length ? list : list.filter(x => (x.area || '') === a)]).filter(([, l]) => l.length).map(([a, l]) => [
         as.length > 0 && h('h2', { class: 'zone' }, a || '還沒分區', h('small', null, `${l.length} 個地方`)),
