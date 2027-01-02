@@ -1,5 +1,5 @@
 // 有網路就拿最新版；三秒沒回應或離線時，改用上次存下來的版本。
-const CACHE = 'trip-v6';
+const CACHE = 'trip-v7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'config.js', 'vendor/firebase.js', 'icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

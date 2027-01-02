@@ -298,9 +298,11 @@ function poolView() {
   return [
     h('div', { class: 'seg' }, [['spots', '想去的地方'], ['ideas', '找靈感']].map(([k, t]) => h('button', { 'aria-pressed': String(S.pool === k), onclick: () => { S.pool = k; render(); } }, t))),
     S.pool === 'ideas' ? ideasView() : [
-      h('p', { class: 'hint' }, '想去的地方都可以按「＋」加進來。喜歡就按「想去」，票數高的排前面，之後再排進行程。'),
+      h('p', { class: 'hint' }, '想去的地方都可以按「＋」加進來。喜歡就按「想去」，每一區裡票數高的排前面。'),
       as.length > 1 && h('div', { class: 'areas' }, ['', ...as].map(a => h('button', { 'aria-pressed': String(a === area), onclick: () => { S.area = a; render(); } }, a || '全部'))),
-      list.length ? h('ol', { class: 'line pool' }, list.map(itemCard)) : h('p', { class: 'empty' }, '還沒有想去的地方。看到想去的景點或店家，按「＋」先存起來。'),
+      list.length ? (area || !as.length ? [area] : [...as, '']).map(a => [a, area || !as.length ? list : list.filter(x => (x.area || '') === a)]).filter(([, l]) => l.length).map(([a, l]) => [
+        as.length > 0 && h('h2', { class: 'zone' }, a || '還沒分區', h('small', null, `${l.length} 個地方`)),
+        h('ol', { class: 'line pool' }, l.map(itemCard))]) : h('p', { class: 'empty' }, '還沒有想去的地方。看到想去的景點或店家，按「＋」先存起來。'),
       h('button', { class: 'fab', 'aria-label': '新增行程', onclick: () => editItem() }, '＋')],
   ];
 }
